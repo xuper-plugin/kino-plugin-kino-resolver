@@ -116,6 +116,7 @@ El campo `error` **dentro del `StreamSet`** (la puerta respondió, pero sin stre
 | *(ausente)* + `streams` con datos | Resuelto en línea ✅ | Reproduce el primer stream con `url`. |
 | `"needs_browser"` | Host con **reto JS / Cloudflare**, o host **desconocido**. La puerta es *inline-only* y no abre el WebView oculto. | Fallback: **tú** capturas con `kino.browser.capture(...)` (ver abajo). |
 | `"dead"` | El dominio **no resuelve / 404** (host muerto). | **No** gastes una captura. Descarta esa copia. |
+| `"unavailable"` | El archivo existe pero el **almacenamiento/CDN del host falla ahora** (5xx) — 0.0.42+. | Pasa al siguiente servidor; no lo marques como muerto (puede volver). Una captura tampoco lo arreglaría. |
 
 Y cuando **la llamada `kino.plugins.call` lanza** (error de Kino al enrutar hacia la puerta), el `e.code` es
 uno de estos — maneja sobre todo **`provider_missing`**:

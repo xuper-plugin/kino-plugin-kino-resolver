@@ -26,6 +26,8 @@ Then translate the door's stream to your plugin's own stream shape (kind→mime,
   then run `kino.browser.capture(embedUrl, { headers:{Referer}, timeoutMs:18000 })` inside your `resolve`
   (the consumer *can* capture). An unknown host also → `needs_browser`.
 - A **DNS-dead** host comes back `error: "dead"` (resolver 0.0.14+) → drop the copy, do **not** capture.
+- A file whose host CDN answers 5xx comes back `error: "unavailable"` (resolver 0.0.42+) → go to the next server now, but
+  do not remember the copy as dead (it may play later); a capture would hit the same failing CDN.
 
 ## 2. Keep a tiny classifier (not an extractor)
 

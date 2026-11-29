@@ -31,6 +31,7 @@ agregar `src/extractors/<id>.js` y registrarlo en `src/registry.js`.
 | 18 | `wolfstream` | wolfstream·aparat.cam | hls / mp4 |
 | 19 | `lulustream` | lulustream·luluvdo·luluvid·lulucdn·hrnyvid·xxvideoss | hls / mp4 *(packed)* |
 | 20 | `gamovideo` | gamovideo | hls / mp4 |
+| 21 | `areadocumental` | **Área Documental** (0.0.42): area-documental.com/player.php?titulo=… y /video/<título>/ — HD primero; cada stream lleva `Cookie: PHPSESSID=…` (la sesión de la página) y la página como Referer | mp4 (+ subtítulos .srt) |
 
 ## Lo que caes a captura (no están en la lista)
 

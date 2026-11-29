@@ -593,23 +593,25 @@ function firstTrue(promises) {
   });
 }
 async function probeMasters(urls, referer, ask = askPlaylist) {
-  if (urls.length < 2) return { urls, refused: false };
+  if (urls.length < 2) return { urls, refused: false, failing: false };
   const got = urls.map(() => null);
   const asked = urls.map((u, i2) => Promise.resolve().then(() => ask(u, referer, i2 === 0 ? FIRST_MS : PROBE_MS)).catch(() => false).then((v) => got[i2] = v));
-  if (await asked[0] === true) return { urls, refused: false };
+  if (await asked[0] === true) return { urls, refused: false, failing: false };
   const win = await firstTrue(asked.slice(1));
   if (win >= 0) {
     const w = win + 1;
     const tier = (i2) => i2 === w ? 0 : got[i2] === true ? 1 : got[i2] === null ? 2 : 3;
-    return { urls: urls.map((u, i2) => ({ u, i: i2 })).sort((x, y) => tier(x.i) - tier(y.i) || x.i - y.i).map((x) => x.u), refused: false };
+    return { urls: urls.map((u, i2) => ({ u, i: i2 })).sort((x, y) => tier(x.i) - tier(y.i) || x.i - y.i).map((x) => x.u), refused: false, failing: false };
   }
-  const order = urls.map((u, i2) => ({ u, i: i2 })).sort((x, y) => (got[x.i] === REFUSED) - (got[y.i] === REFUSED) || x.i - y.i).map((x) => x.u);
-  return { urls: order, refused: got.every((g) => g === REFUSED) };
+  const bad = (g) => g === REFUSED || g === FAILING;
+  const order = urls.map((u, i2) => ({ u, i: i2 })).sort((x, y) => bad(got[x.i]) - bad(got[y.i]) || x.i - y.i).map((x) => x.u);
+  const refused = got.every(bad);
+  return { urls: order, refused, failing: refused && got.some((g) => g === FAILING) };
 }
 async function askPlaylist(url, referer, timeoutMs = PROBE_MS) {
   const r = await globalThis.kino.fetch(url, { headers: { "User-Agent": UA, Referer: referer }, timeoutMs });
   if (!r) return false;
-  if (!r.ok) return r.status >= 400 ? REFUSED : false;
+  if (!r.ok) return r.status >= 500 ? FAILING : r.status >= 400 ? REFUSED : false;
   return /#EXTM3U/.test(String(await r.text()).slice(0, 200));
 }
 async function tryPage(url) {
@@ -635,8 +637,8 @@ async function tryPage(url) {
     const unpacked = String(unpack(pack) || "");
     const found = playerLinks(unpacked, pageUrl);
     if (!found.length) return null;
-    const { urls, refused } = await probeMasters(found, pageUrl);
-    if (refused) return "broken";
+    const { urls, refused, failing } = await probeMasters(found, pageUrl);
+    if (refused) return failing ? "failing" : "broken";
     const subtitles = pageSubtitles(data, unpacked, pageUrl);
     const server = VIDHIDE_RE.test(url) ? "vidhide" : "streamwish";
     return { streams: urls.map((u) => ({ url: u, kind: "hls", server, referer: pageUrl })), ...subtitles.length ? { subtitles } : {} };
@@ -644,7 +646,7 @@ async function tryPage(url) {
     return null;
   }
 }
-var RE2, VIDHIDE_RE, WISH_MIRRORS, VIDHIDE_MIRRORS, MAX_TRIES, PAGE_MS, GATE, DEAD, PROBE_MS, FIRST_MS, REFUSED, inFamily, MOVERS, hostname, streamwish_default;
+var RE2, VIDHIDE_RE, WISH_MIRRORS, VIDHIDE_MIRRORS, MAX_TRIES, PAGE_MS, GATE, DEAD, PROBE_MS, FIRST_MS, REFUSED, FAILING, refusedError, inFamily, MOVERS, hostname, streamwish_default;
 var init_streamwish = __esm({
   "src/extractors/streamwish.js"() {
     init_lib();
@@ -659,6 +661,8 @@ var init_streamwish = __esm({
     PROBE_MS = 4e3;
     FIRST_MS = 2500;
     REFUSED = "refused";
+    FAILING = "failing";
+    refusedError = (probe) => probe && probe.failing ? "unavailable" : "dead";
     inFamily = (u) => {
       try {
         return RE2.test(new URL(u).hostname);
@@ -688,6 +692,7 @@ var init_streamwish = __esm({
             continue;
           }
           if (got === "broken") return { streams: [], error: "dead" };
+          if (got === "failing") return { streams: [], error: "unavailable" };
           if (got === "dead") {
             dead += 1;
             if (dead >= 2) break;
@@ -2187,6 +2192,66 @@ var init_yandex = __esm({
   }
 });
 
+// src/extractors/areadocumental.js
+function parseSources(html, base = SITE + "/") {
+  const s = String(html || "");
+  const setup = /jwplayer\(\s*['"]myElement['"]\s*\)\.setup\(\{([\s\S]*?)\}\s*\)\s*;/.exec(s);
+  const body = setup ? setup[1] : s;
+  const part = (/sources\s*:\s*\[([\s\S]*?)\]\s*,\s*tracks/.exec(body) || /sources\s*:\s*\[([\s\S]*?)\]/.exec(body) || [])[1] || "";
+  const out = [];
+  for (const m of part.matchAll(/\{[^{}]*?\bfile\s*:\s*["']([^"']+)["'][^{}]*\}/g)) {
+    const label2 = (/\blabel\s*:\s*["']([^"']*)["']/.exec(m[0]) || [])[1] || "";
+    const url = absolute(m[1], base);
+    if (url && /^https?:\/\//i.test(url) && !out.some((x) => x.url === url)) out.push({ url, label: label2 });
+  }
+  const hd = (x) => /hd|1080|720/i.test(x.label) || /videoHD\.php/i.test(x.url) ? 1 : 0;
+  return out.map((x, i2) => ({ x, i: i2 })).sort((a, b) => hd(b.x) - hd(a.x) || a.i - b.i).map((e) => e.x);
+}
+function sessionId(pageUrl, headers) {
+  try {
+    const c = globalThis.kino && kino.cookies && typeof kino.cookies.get === "function" ? kino.cookies.get(pageUrl, "PHPSESSID") : null;
+    if (c) return String(c);
+  } catch {
+  }
+  const h = headers || {};
+  for (const k of Object.keys(h)) {
+    if (!/^set-cookie$/i.test(k)) continue;
+    const v = Array.isArray(h[k]) ? h[k].join("\n") : String(h[k]);
+    const m = /(?:^|[\s,;\n])PHPSESSID=([^;,\s]+)/.exec(v);
+    if (m) return m[1];
+  }
+  return null;
+}
+var RE19, SITE, PAGE_MS3, areadocumental_default;
+var init_areadocumental = __esm({
+  "src/extractors/areadocumental.js"() {
+    init_lib();
+    RE19 = /(?:^|\/\/|\.)area-documental\.com\/(?:player\.php\?|video\/[^/?#]+)/i;
+    SITE = "https://www.area-documental.com";
+    PAGE_MS3 = 15e3;
+    areadocumental_default = {
+      id: "areadocumental",
+      match: (url) => RE19.test(String(url || "")),
+      normalize: (url) => String(url || "").trim().replace(/^http:\/\//i, "https://"),
+      async resolve(url) {
+        const r = await kino.fetch(url, { headers: { "User-Agent": UA, "Accept-Language": ACCEPT_LANGUAGE, Referer: SITE + "/" }, timeoutMs: PAGE_MS3 });
+        if (!r || r.status === 404 || r.status === 410) return { streams: [], error: "dead" };
+        if (!r.ok) return { streams: [], error: r.status >= 500 ? "unavailable" : "needs_browser" };
+        const pageUrl = r.url && /^https?:\/\//i.test(r.url) ? r.url : url;
+        const html = String(await r.text());
+        const sources = parseSources(html, pageUrl);
+        if (!sources.length) return { streams: [], error: "dead" };
+        const sid = sessionId(pageUrl, r.headers);
+        if (!sid) return { streams: [], error: "needs_browser" };
+        const headers = [{ name: "Cookie", value: "PHPSESSID=" + sid }];
+        const streams = sources.map((s) => ({ url: s.url, kind: "mp4", server: "areadocumental", referer: pageUrl, headers, ...s.label ? { quality: s.label } : {} }));
+        const subtitles = captionTracks(html, pageUrl);
+        return { streams, ...subtitles.length ? { subtitles } : {} };
+      }
+    };
+  }
+});
+
 // src/registry.js
 var registry_exports = {};
 __export(registry_exports, {
@@ -2234,7 +2299,8 @@ var init_registry = __esm({
     init_vidguard();
     init_vidara();
     init_yandex();
-    EXTRACTORS = [voe_default, streamwish_default, streamtape_default, mp4upload_default, vidoza_default, uqload_default, vidmoly_default, streamvid_default, fastream_default, streamhide_default, supervideo_default, okru_default, zures_default, goodstream_default, nupload_default, mixdrop_default, wolfstream_default, lulustream_default, gamovideo_default, doodstream_default, filemoon_default, hexload_default, savefiles_default, rpmvid_default, sendvid_default, turboembed_default, vidguard_default, vidara_default, yandex_default];
+    init_areadocumental();
+    EXTRACTORS = [voe_default, streamwish_default, streamtape_default, mp4upload_default, vidoza_default, uqload_default, vidmoly_default, streamvid_default, fastream_default, streamhide_default, supervideo_default, okru_default, zures_default, goodstream_default, nupload_default, mixdrop_default, wolfstream_default, lulustream_default, gamovideo_default, doodstream_default, filemoon_default, hexload_default, savefiles_default, rpmvid_default, sendvid_default, turboembed_default, vidguard_default, vidara_default, yandex_default, areadocumental_default];
   }
 });
 
@@ -2318,7 +2384,8 @@ var BY_NAME = [
   [/^mp4upload$/, "mp4upload"],
   [/^uqload$/, "uqload"],
   [/^fastream$/, "fastream"],
-  [/^(?:vidguard|vgfplay|listeamed)$/, "vidguard"]
+  [/^(?:vidguard|vgfplay|listeamed)$/, "vidguard"],
+  [/^(?:areadocumental|areadoc)$/, "areadocumental"]
 ];
 var scoreOfId = (id) => Object.prototype.hasOwnProperty.call(BY_EXTRACTOR, id) ? BY_EXTRACTOR[id] : UNMEASURED;
 function hostScore(url) {
@@ -2350,7 +2417,7 @@ init_registry();
 init_lib();
 init_streamwish();
 var DEAD4 = /File is no longer available|File was deleted|has been deleted|File Not Found|The file expired|video (?:was|has been) (?:deleted|removed)/i;
-var PAGE_MS3 = 4e3;
+var PAGE_MS4 = 4e3;
 var SKIP = /mega\.nz|streamplay|straemplay|powvideo|powwideo|waaw|hqq\.|netu|vgembed|videoapp\.zip|strp2p/i;
 var label = (url) => {
   try {
@@ -2365,7 +2432,7 @@ var generic_default = {
   async resolve(url) {
     let data = "";
     try {
-      data = String(await getTextCF(url, { timeoutMs: PAGE_MS3 }));
+      data = String(await getTextCF(url, { timeoutMs: PAGE_MS4 }));
     } catch {
       return { streams: [], error: "needs_browser" };
     }
@@ -2380,8 +2447,9 @@ var generic_default = {
     }
     const found = playerLinks(unpacked, url);
     if (!found.length) return { streams: [], error: "needs_browser" };
-    const { urls, refused } = await probeMasters(found, url);
-    if (refused) return { streams: [], error: "dead" };
+    const probe = await probeMasters(found, url);
+    if (probe.refused) return { streams: [], error: refusedError(probe) };
+    const { urls } = probe;
     const subtitles = pageSubtitles(data, unpacked, url);
     const server = label(url);
     return { streams: urls.map((u) => ({ url: u, kind: "hls", server, referer: url })), ...subtitles.length ? { subtitles } : {} };
