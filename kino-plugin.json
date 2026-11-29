@@ -1,7 +1,7 @@
 {
   "id": "kino-resolver",
   "name": "Kino Resolver",
-  "version": "0.0.42",
+  "version": "0.0.43",
   "apiVersion": 20,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -68,6 +68,7 @@
       "types": {
         "StreamSet": {
           "streams": "Stream[]",
+          "subtitles": "Subtitle[]?",
           "error": "string?"
         },
         "Stream": {
@@ -92,12 +93,18 @@
         },
         "Ranking": {
           "scores": "number[]"
+        },
+        "Subtitle": {
+          "lang": "string",
+          "url": "string",
+          "label": "string?",
+          "format": "string?"
         }
       }
     }
   },
   "signature": {
     "authorKey": "6693946bd5c56196960959c4b9665fad5094374bcb85ddb282f8bf762c835263",
-    "value": "1e4403533bed1007c3528f2d2445936f53c35d916e6646089d31b34af69daddc2ea58c2b05f0871ef7331683d47f63fb3e1f3f031ddb650c6560da3e7293be09"
+    "value": "440851436d52c39542bc537bc2e9d968b81c76b525e285185b2ea0d7ae9c55e84788d9c54aff1dcb1ec9eff520f9e20ed3a66ec096be65080ba720796684c309"
   }
 }
