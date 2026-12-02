@@ -1,7 +1,7 @@
 {
   "id": "kino-resolver",
   "name": "Kino Resolver",
-  "version": "0.0.43",
+  "version": "0.0.44",
   "apiVersion": 20,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -78,7 +78,21 @@
           "lang": "string?",
           "server": "string?",
           "referer": "string?",
-          "headers": "Header[]?"
+          "headers": "Header[]?",
+          "bytes": "ByteFile?"
+        },
+        "ByteHead": {
+          "length": "number",
+          "alg": "string",
+          "key": "string",
+          "iv": "string"
+        },
+        "ByteFile": {
+          "parts": "string[]",
+          "partSize": "number",
+          "size": "number",
+          "mime": "string",
+          "head": "ByteHead?"
         },
         "Header": {
           "name": "string",
@@ -105,6 +119,6 @@
   },
   "signature": {
     "authorKey": "6693946bd5c56196960959c4b9665fad5094374bcb85ddb282f8bf762c835263",
-    "value": "440851436d52c39542bc537bc2e9d968b81c76b525e285185b2ea0d7ae9c55e84788d9c54aff1dcb1ec9eff520f9e20ed3a66ec096be65080ba720796684c309"
+    "value": "2348c7affe5a9769b2656b6726aca3aec3c8c4633b39598a9fbdaf0c51a17bae788c7144754763859f03af8c97cd3d0cfa3b352f1f305a0dc61ce952c8a55f0f"
   }
 }

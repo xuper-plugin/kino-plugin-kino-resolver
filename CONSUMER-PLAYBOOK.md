@@ -28,6 +28,12 @@ Then translate the door's stream to your plugin's own stream shape (kind→mime,
 - A **DNS-dead** host comes back `error: "dead"` (resolver 0.0.14+) → drop the copy, do **not** capture.
 - A file whose host CDN answers 5xx comes back `error: "unavailable"` (resolver 0.0.42+) → go to the next server now, but
   do not remember the copy as dead (it may play later); a capture would hit the same failing CDN.
+- A stream with `kind: "bytes"` (resolver 0.0.44+, Abyss) is **not a playable URL**. Its `bytes` field is
+  `{ parts, partSize, size, mime, head? }`: the file is the concatenation of `parts` (each `partSize` bytes but the last),
+  and its first `head.length` bytes are encrypted with `head.alg` (aes-256-ctr; `key`/`iv` in hex, counter from file offset
+  0). Serve it through your own byteSource: declare the `byteSource` capability, answer
+  `{ source: "plugin", handle, size, mime }` from `resolve`, and in `read({ handle, offset, length })` fetch the covering
+  part ranges with the stream's `referer`/`headers` and decrypt the head bytes. A consumer without byteSource skips it.
 
 ## 2. Keep a tiny classifier (not an extractor)
 

@@ -2252,6 +2252,99 @@ var init_areadocumental = __esm({
   }
 });
 
+// src/extractors/abyss.js
+function hexOf(s) {
+  let out = "";
+  for (let i2 = 0; i2 < s.length; i2++) out += (s.charCodeAt(i2) & 255).toString(16).padStart(2, "0");
+  return out;
+}
+function rank(label2) {
+  const i2 = ORDER.indexOf(label2);
+  return i2 < 0 ? ORDER.length : i2;
+}
+function streamOf(src) {
+  const size = Number(src.size);
+  const partSize = Number(src.partSize) > 0 ? Number(src.partSize) : size;
+  const base = `${String(src.url).replace(/\/+$/, "")}/${String(src.path).replace(/^\/+/, "")}`;
+  const n = Math.max(1, Math.ceil(size / partSize));
+  const parts = [];
+  for (let i2 = 0; i2 < n; i2++) parts.push(i2 === 0 ? base : base + String(i2));
+  const k2 = md5(String(src.path).split("/").pop());
+  return {
+    url: parts[0],
+    kind: "bytes",
+    quality: String(src.label || ""),
+    server: "abyss",
+    referer: REFERER,
+    bytes: {
+      parts,
+      partSize,
+      size,
+      mime: "video/mp4",
+      head: { length: Math.min(HEAD, size), alg: "aes-256-ctr", key: hexOf(k2), iv: hexOf(k2.slice(0, 16)) }
+    }
+  };
+}
+var RE20, REFERER, HEAD, GONE, ORDER, md5, abyss_default;
+var init_abyss = __esm({
+  "src/extractors/abyss.js"() {
+    init_lib();
+    RE20 = /^https?:\/\/(?:player\.)?abyssplayer\.com\/([A-Za-z0-9_-]+)\/?(?:[?#].*)?$/i;
+    REFERER = "https://player.abyssplayer.com/";
+    HEAD = 65536;
+    GONE = /not found|no encontrad|has been (?:deleted|removed)|was (?:deleted|removed)|video (?:is )?(?:unavailable|removed|deleted)|file (?:was|has been)/i;
+    ORDER = ["720p", "1080p", "480p", "360p"];
+    md5 = (s) => String(kino.crypto.hash("md5", s)).toLowerCase();
+    abyss_default = {
+      id: "abyss",
+      match: (url) => RE20.test(String(url || "")),
+      async resolve(url, { referer } = {}) {
+        let html = "";
+        try {
+          html = await getTextCF(url, referer ? { referer } : {});
+        } catch {
+          return { streams: [], error: "needs_browser" };
+        }
+        const m = /const\s+datas\s*=\s*"([^"]+)"/.exec(html || "");
+        if (!m) return { streams: [], error: GONE.test(html || "") ? "dead" : "needs_browser" };
+        if (!kino.crypto || typeof kino.crypto.decrypt !== "function" || typeof kino.crypto.hash !== "function") {
+          return { streams: [], error: "needs_browser" };
+        }
+        let media;
+        try {
+          const d = JSON.parse(b64decode(m[1]));
+          const k1 = md5(`${d.user_id}:${d.slug}:${d.md5_id}`);
+          const plain = kino.crypto.decrypt("aes-256-ctr", {
+            key: hexOf(k1),
+            keyEncoding: "hex",
+            iv: hexOf(k1.slice(0, 16)),
+            ivEncoding: "hex",
+            data: b64encode(String(d.media)),
+            inputEncoding: "base64",
+            outputEncoding: "utf8"
+          });
+          media = JSON.parse(plain);
+        } catch (e) {
+          try {
+            kino.log("abyss: cannot decode page data: " + (e && e.message ? e.message : e));
+          } catch {
+          }
+          return { streams: [], error: "needs_browser" };
+        }
+        const sources = (media && media.mp4 && Array.isArray(media.mp4.sources) ? media.mp4.sources : []).filter((s) => s && s.status !== false && String(s.codec || "").toLowerCase() === "h264" && s.url && s.path && Number(s.size) > 0);
+        const best = /* @__PURE__ */ new Map();
+        for (const s of sources) {
+          const cur = best.get(s.label);
+          if (!cur || Number(s.size) < Number(cur.size)) best.set(s.label, s);
+        }
+        const kept = [...best.values()].sort((a, b) => rank(a.label) - rank(b.label));
+        if (!kept.length) return { streams: [], error: "dead" };
+        return { streams: kept.map(streamOf) };
+      }
+    };
+  }
+});
+
 // src/registry.js
 var registry_exports = {};
 __export(registry_exports, {
@@ -2300,7 +2393,8 @@ var init_registry = __esm({
     init_vidara();
     init_yandex();
     init_areadocumental();
-    EXTRACTORS = [voe_default, streamwish_default, streamtape_default, mp4upload_default, vidoza_default, uqload_default, vidmoly_default, streamvid_default, fastream_default, streamhide_default, supervideo_default, okru_default, zures_default, goodstream_default, nupload_default, mixdrop_default, wolfstream_default, lulustream_default, gamovideo_default, doodstream_default, filemoon_default, hexload_default, savefiles_default, rpmvid_default, sendvid_default, turboembed_default, vidguard_default, vidara_default, yandex_default, areadocumental_default];
+    init_abyss();
+    EXTRACTORS = [voe_default, streamwish_default, streamtape_default, mp4upload_default, vidoza_default, uqload_default, vidmoly_default, streamvid_default, fastream_default, streamhide_default, supervideo_default, okru_default, zures_default, goodstream_default, nupload_default, mixdrop_default, wolfstream_default, lulustream_default, gamovideo_default, doodstream_default, filemoon_default, hexload_default, savefiles_default, rpmvid_default, sendvid_default, turboembed_default, vidguard_default, vidara_default, yandex_default, areadocumental_default, abyss_default];
   }
 });
 
@@ -2404,7 +2498,7 @@ function hostScore(url) {
   }
   return ex ? scoreOfId(ex.id) : UNKNOWN;
 }
-function rank({ urls } = {}) {
+function rank2({ urls } = {}) {
   const list = Array.isArray(urls) ? urls.slice(0, 64).map(String) : [];
   return { scores: list.map(hostScore) };
 }
@@ -2560,7 +2654,7 @@ async function resolveContent(ref) {
       }
     }
     for (const s of got) {
-      if (!s.url || seen.has(s.url)) continue;
+      if (!s.url || s.kind === "bytes" || seen.has(s.url)) continue;
       seen.add(s.url);
       const stream = { url: s.url };
       if (s.server) stream.label = s.server;
@@ -2583,7 +2677,7 @@ globalThis.__kinoDropPendingFetches = true;
 var proto_resolver_resolve = (arg) => resolve(arg || {});
 var proto_resolver_unpack = (arg) => doUnpack(arg || {});
 var proto_resolver_normalizeHost = (arg) => doNormalizeHost(arg || {});
-var proto_resolver_rank = (arg) => rank(arg || {});
+var proto_resolver_rank = (arg) => rank2(arg || {});
 var resolve2 = (ref) => resolveContent(ref);
 var slug = (u) => String(u).replace(/[^A-Za-z0-9._~-]/g, "-").slice(0, 128) || "video";
 var hostOf4 = (u) => {

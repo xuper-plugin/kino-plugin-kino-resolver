@@ -32,6 +32,7 @@ agregar `src/extractors/<id>.js` y registrarlo en `src/registry.js`.
 | 19 | `lulustream` | lulustream·luluvdo·luluvid·lulucdn·hrnyvid·xxvideoss | hls / mp4 *(packed)* |
 | 20 | `gamovideo` | gamovideo | hls / mp4 |
 | 21 | `areadocumental` | **Área Documental** (0.0.42): area-documental.com/player.php?titulo=… y /video/<título>/ — HD primero; cada stream lleva `Cookie: PHPSESSID=…` (la sesión de la página) y la página como Referer | mp4 (+ subtítulos .srt) |
+| 22 | `abyss` | **Abyss** (0.0.44): player.abyssplayer.com/<slug> (antes Hydrax) — un stream por calidad (720p, 1080p, 480p), `kind: "bytes"`: el archivo está partido en `bytes.parts` y sus primeros 64 KB vienen cifrados (`bytes.head`, AES-256-CTR); Referer `https://player.abyssplayer.com/` | bytes (mp4) |
 
 ## Lo que caes a captura (no están en la lista)
 
