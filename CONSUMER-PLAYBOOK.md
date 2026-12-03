@@ -34,6 +34,9 @@ Then translate the door's stream to your plugin's own stream shape (kind→mime,
   0). Serve it through your own byteSource: declare the `byteSource` capability, answer
   `{ source: "plugin", handle, size, mime }` from `resolve`, and in `read({ handle, offset, length })` fetch the covering
   part ranges with the stream's `referer`/`headers` and decrypt the head bytes. A consumer without byteSource skips it.
+- Resolver 0.0.45+: `bytes.sora` = `{ base, path, key, iv }` replaces the list (`parts` is []): part i is at
+  `base + B64NP(B64NP(aes-256-ctr encrypt(path + i)))` (B64NP: standard base64 with "=" removed; the outer one encodes the
+  inner text), n = ceil(size / partSize). Those parts are plain (no head) and take Range.
 
 ## 2. Keep a tiny classifier (not an extractor)
 

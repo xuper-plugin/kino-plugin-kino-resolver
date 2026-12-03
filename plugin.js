@@ -2285,7 +2285,36 @@ function streamOf(src) {
     }
   };
 }
-var RE20, REFERER, HEAD, GONE, ORDER, md5, abyss_default;
+function soraStream(src, md5Id, domains) {
+  const size = Number(src.size);
+  const domain = domains.find((d) => src.sub && String(d).includes(src.sub)) || domains[size % domains.length];
+  const chunk = Math.min(2097152, size);
+  const k3 = md5(String([...String(size)].map((d) => "0" + d).join("")), { inputEncoding: "hex" });
+  const sora = {
+    base: `https://${domain}/sora/${size}/`,
+    path: `/mp4/${md5Id}/${src.res_id}/${size}/${chunk}/`,
+    key: hexOf(k3),
+    iv: hexOf(k3.slice(0, 16))
+  };
+  const first = b64np(String(kino.crypto.encrypt("aes-256-ctr", {
+    key: sora.key,
+    keyEncoding: "hex",
+    iv: sora.iv,
+    ivEncoding: "hex",
+    data: sora.path + "0",
+    inputEncoding: "utf8",
+    outputEncoding: "base64"
+  })).replace(/=+$/, ""));
+  return {
+    url: sora.base + first,
+    kind: "bytes",
+    quality: String(src.label || ""),
+    server: "abyss",
+    referer: REFERER,
+    bytes: { parts: [], partSize: chunk, size, mime: "video/mp4", sora }
+  };
+}
+var RE20, REFERER, HEAD, GONE, ORDER, md5, b64np, abyss_default;
 var init_abyss = __esm({
   "src/extractors/abyss.js"() {
     init_lib();
@@ -2294,7 +2323,8 @@ var init_abyss = __esm({
     HEAD = 65536;
     GONE = /not found|no encontrad|has been (?:deleted|removed)|was (?:deleted|removed)|video (?:is )?(?:unavailable|removed|deleted)|file (?:was|has been)/i;
     ORDER = ["720p", "1080p", "480p", "360p"];
-    md5 = (s) => String(kino.crypto.hash("md5", s)).toLowerCase();
+    md5 = (s, o) => String(kino.crypto.hash("md5", s, o)).toLowerCase();
+    b64np = (s) => b64encode(s).replace(/=+$/, "");
     abyss_default = {
       id: "abyss",
       match: (url) => RE20.test(String(url || "")),
@@ -2307,10 +2337,10 @@ var init_abyss = __esm({
         }
         const m = /const\s+datas\s*=\s*"([^"]+)"/.exec(html || "");
         if (!m) return { streams: [], error: GONE.test(html || "") ? "dead" : "needs_browser" };
-        if (!kino.crypto || typeof kino.crypto.decrypt !== "function" || typeof kino.crypto.hash !== "function") {
+        if (!kino.crypto || typeof kino.crypto.decrypt !== "function" || typeof kino.crypto.hash !== "function" || typeof kino.crypto.encrypt !== "function") {
           return { streams: [], error: "needs_browser" };
         }
-        let media;
+        let media, d5;
         try {
           const d = JSON.parse(b64decode(m[1]));
           const k1 = md5(`${d.user_id}:${d.slug}:${d.md5_id}`);
@@ -2324,6 +2354,7 @@ var init_abyss = __esm({
             outputEncoding: "utf8"
           });
           media = JSON.parse(plain);
+          d5 = d.md5_id;
         } catch (e) {
           try {
             kino.log("abyss: cannot decode page data: " + (e && e.message ? e.message : e));
@@ -2331,7 +2362,8 @@ var init_abyss = __esm({
           }
           return { streams: [], error: "needs_browser" };
         }
-        const sources = (media && media.mp4 && Array.isArray(media.mp4.sources) ? media.mp4.sources : []).filter((s) => s && s.status !== false && String(s.codec || "").toLowerCase() === "h264" && s.url && s.path && Number(s.size) > 0);
+        const domains = media && media.mp4 && Array.isArray(media.mp4.domains) ? media.mp4.domains : [];
+        const sources = (media && media.mp4 && Array.isArray(media.mp4.sources) ? media.mp4.sources : []).filter((s) => s && s.status !== false && String(s.codec || "").toLowerCase() === "h264" && Number(s.size) > 0 && (s.url && s.path || domains.length));
         const best = /* @__PURE__ */ new Map();
         for (const s of sources) {
           const cur = best.get(s.label);
@@ -2339,7 +2371,7 @@ var init_abyss = __esm({
         }
         const kept = [...best.values()].sort((a, b) => rank(a.label) - rank(b.label));
         if (!kept.length) return { streams: [], error: "dead" };
-        return { streams: kept.map(streamOf) };
+        return { streams: kept.map((s) => s.url && s.path ? streamOf(s) : soraStream(s, d5, domains)) };
       }
     };
   }
