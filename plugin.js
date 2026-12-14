@@ -2377,6 +2377,44 @@ var init_abyss = __esm({
   }
 });
 
+// src/extractors/hubcloud.js
+function r2Links(html) {
+  return [...new Set((String(html || "").match(R2) || []).map(unesc))].slice(0, 2);
+}
+var RE21, GENERATE, R2, TEN_GBPS, unesc, hubcloud_default;
+var init_hubcloud = __esm({
+  "src/extractors/hubcloud.js"() {
+    init_lib();
+    RE21 = /(^|\/\/|\.)hubcloud\.[a-z]+\/drive\/[A-Za-z0-9_-]+/i;
+    GENERATE = /var url\s*=\s*'(https?:\/\/[^']+)'/;
+    R2 = /https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com\/[^"'\s<>]+/g;
+    TEN_GBPS = /<a[^>]+href="([^"]+)"[^>]*>(?:(?!<\/a>)[\s\S])*?10Gbps/i;
+    unesc = (s) => String(s).replace(/&amp;/g, "&").replace(/&#0?39;/g, "'").replace(/&quot;/g, '"');
+    hubcloud_default = {
+      id: "hubcloud",
+      match: (url) => RE21.test(url),
+      async resolve(url, { referer } = {}) {
+        const drive = await getTextCF(url, { referer: referer || url });
+        const gen = GENERATE.exec(drive);
+        if (!gen) return { streams: [], error: /not found|deleted|removed/i.test(drive) ? "dead" : "needs_browser" };
+        const page = String(await getTextCF(gen[1], { referer: url }));
+        const direct = r2Links(page);
+        if (direct.length) return { streams: direct.map((u) => ({ url: u, kind: "mp4", server: "hubcloud" })) };
+        const btn = TEN_GBPS.exec(page);
+        if (btn) {
+          try {
+            const r = await kino.fetch(unesc(btn[1]), { headers: { Referer: gen[1] }, timeoutMs: 8e3 });
+            const link = new URL(r.url || "").searchParams.get("link");
+            if (link && /^https?:\/\//i.test(link)) return { streams: [{ url: link, kind: "mp4", server: "hubcloud" }] };
+          } catch {
+          }
+        }
+        return { streams: [], error: "needs_browser" };
+      }
+    };
+  }
+});
+
 // src/registry.js
 var registry_exports = {};
 __export(registry_exports, {
@@ -2426,7 +2464,8 @@ var init_registry = __esm({
     init_yandex();
     init_areadocumental();
     init_abyss();
-    EXTRACTORS = [voe_default, streamwish_default, streamtape_default, mp4upload_default, vidoza_default, uqload_default, vidmoly_default, streamvid_default, fastream_default, streamhide_default, supervideo_default, okru_default, zures_default, goodstream_default, nupload_default, mixdrop_default, wolfstream_default, lulustream_default, gamovideo_default, doodstream_default, filemoon_default, hexload_default, savefiles_default, rpmvid_default, sendvid_default, turboembed_default, vidguard_default, vidara_default, yandex_default, areadocumental_default, abyss_default];
+    init_hubcloud();
+    EXTRACTORS = [voe_default, streamwish_default, streamtape_default, mp4upload_default, vidoza_default, uqload_default, vidmoly_default, streamvid_default, fastream_default, streamhide_default, supervideo_default, okru_default, zures_default, goodstream_default, nupload_default, mixdrop_default, wolfstream_default, lulustream_default, gamovideo_default, doodstream_default, filemoon_default, hexload_default, savefiles_default, rpmvid_default, sendvid_default, turboembed_default, vidguard_default, vidara_default, yandex_default, areadocumental_default, abyss_default, hubcloud_default];
   }
 });
 
