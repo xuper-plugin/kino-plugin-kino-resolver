@@ -428,12 +428,13 @@ function voeDecode(data) {
     return null;
   }
 }
-function solveAltcha(parameters, derive, maxTries = 2e4) {
+function solveAltcha(parameters, derive, maxTries = 2e4, deadline = Date.now() + ALTCHA_MAX_MS) {
   const p = parameters || {};
   const hash = /SHA-512/i.test(p.algorithm || "") ? "sha512" : /SHA-384/i.test(p.algorithm || "") ? null : "sha256";
   if (!hash || !/^[0-9a-f]+$/i.test(p.nonce || "") || !/^[0-9a-f]+$/i.test(p.salt || "") || typeof p.keyPrefix !== "string") return null;
   const prefix = p.keyPrefix.toLowerCase();
   for (let counter = 0; counter < maxTries; counter++) {
+    if ((counter & 63) === 0 && Date.now() > deadline) return null;
     const key = String(derive(hash, p.nonce + counter.toString(16).padStart(8, "0"), p.salt, p.cost, p.keyLength || 32)).toLowerCase();
     if (key.startsWith(prefix)) return { counter, derivedKey: key };
   }
@@ -465,12 +466,13 @@ async function passAltcha(html, pageUrl) {
     return null;
   }
 }
-var RE, JUNK, rot13, altchaPayload, voe_default;
+var RE, JUNK, ALTCHA_MAX_MS, rot13, altchaPayload, voe_default;
 var init_voe = __esm({
   "src/extractors/voe.js"() {
     init_lib();
     RE = /voe\.sx|voe-unblock|voeunbl|voeun|edwardarriveoften|yodelswartlike|nathanfromsubject|reputationsheriff|fittingcentermondaysunday|tinycat-voe-fashion|scatch176duplicities|arianathankspecial|cloudwindow-route/i;
     JUNK = ["@$", "^^", "~@", "%?", "*~", "!!", "#&"];
+    ALTCHA_MAX_MS = 5e3;
     rot13 = (s) => s.replace(/[a-zA-Z]/g, (c) => {
       const b = c <= "Z" ? 65 : 97;
       return String.fromCharCode(b + (c.charCodeAt(0) - b + 13) % 26);
