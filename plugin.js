@@ -434,7 +434,7 @@ function solveAltcha(parameters, derive, maxTries = 2e4, deadline = Date.now() +
   if (!hash || !/^[0-9a-f]+$/i.test(p.nonce || "") || !/^[0-9a-f]+$/i.test(p.salt || "") || typeof p.keyPrefix !== "string") return null;
   const prefix = p.keyPrefix.toLowerCase();
   for (let counter = 0; counter < maxTries; counter++) {
-    if ((counter & 63) === 0 && Date.now() > deadline) return null;
+    if (Date.now() > deadline) return null;
     const key = String(derive(hash, p.nonce + counter.toString(16).padStart(8, "0"), p.salt, p.cost, p.keyLength || 32)).toLowerCase();
     if (key.startsWith(prefix)) return { counter, derivedKey: key };
   }
