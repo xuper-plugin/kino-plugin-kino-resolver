@@ -1,7 +1,7 @@
 {
   "id": "kino-resolver",
   "name": "Kino Resolver",
-  "version": "0.0.47",
+  "version": "0.0.48",
   "apiVersion": 20,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -126,6 +126,6 @@
   },
   "signature": {
     "authorKey": "6693946bd5c56196960959c4b9665fad5094374bcb85ddb282f8bf762c835263",
-    "value": "f30cc8875f591ed5529ca2f094ef03c1abe798af5ea703014f50c2becfc6d376eb8f9e632f031fff180b6c3e14f371c9bd2f2eabb834117fe02d389f09054b00"
+    "value": "e394ff87327a0c2db71b3f34b3fb41b1819467807585b70e0282dca9f36d1337d5be820daff70563ba808e886a02e9ea07666a85add0bf65df57fcdf9bd69209"
   }
 }

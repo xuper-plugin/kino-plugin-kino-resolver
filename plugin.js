@@ -543,8 +543,86 @@ var init_voe = __esm({
   }
 });
 
-// src/extractors/streamwish.js
+// src/extractors/turboembed.js
+function keys(host, nowMs = Date.now()) {
+  return {
+    key: fit32(hexCodePoints(KEY_CHARS) + Math.floor(nowMs / 864e5).toString(16)),
+    iv: fit32(hexCodePoints(SALT_CHARS) + utf8Hex(host))
+  };
+}
 function idOf(url) {
+  try {
+    return new URL(url).pathname.split("/").filter(Boolean).pop() || null;
+  } catch {
+    return null;
+  }
+}
+var RE2, KEY_CHARS, SALT_CHARS, hexCodePoints, fit32, utf8Hex, aes, turboembed_default;
+var init_turboembed = __esm({
+  "src/extractors/turboembed.js"() {
+    init_lib();
+    RE2 = /(^|\/\/|\.)(?:turboembed|vidhigh-play)\.com\//i;
+    KEY_CHARS = ["𝕊", "𝔼", "𝕮", "𝚁", "𝔼", "𝚃", "𝓚", "𝓔", "𝓨", "𝟙", "𝟚", "𝟛"];
+    SALT_CHARS = ["🔐", "🗝️", "🔑", "🚪", "🛡️", "⚡"];
+    hexCodePoints = (list) => list.map((c) => c.codePointAt(0).toString(16)).join("");
+    fit32 = (h) => h.length > 32 ? h.slice(0, 32) : h.padEnd(32, "0");
+    utf8Hex = (s) => Array.from(new TextEncoder().encode(s)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    aes = (dir, k, data, inputEncoding, outputEncoding) => kino.crypto[dir]("aes-128-cbc", {
+      key: k.key,
+      keyEncoding: "hex",
+      iv: k.iv,
+      ivEncoding: "hex",
+      data,
+      inputEncoding,
+      outputEncoding
+    });
+    turboembed_default = {
+      id: "turboembed",
+      match: (url) => RE2.test(url),
+      normalize: (url) => String(url || "").trim(),
+      async resolve(url) {
+        if (!(globalThis.kino && kino.crypto && typeof kino.crypto.encrypt === "function")) return { streams: [], error: "needs_browser" };
+        const id = idOf(url);
+        let host = "turboembed.com";
+        try {
+          host = new URL(url).hostname;
+        } catch {
+        }
+        if (!id) return { streams: [], error: "dead" };
+        const k = keys(host);
+        let r;
+        try {
+          const c = aes("encrypt", k, id, "utf8", "hex");
+          r = await kino.fetch(`https://${host}/api/stream/tracking?c=${c}`, {
+            headers: { "User-Agent": UA, Referer: `https://${host}/${id}`, Accept: "application/json, text/plain, */*" },
+            timeoutMs: 8e3
+          });
+        } catch {
+          return { streams: [], error: "needs_browser" };
+        }
+        const h = r && r.headers || {};
+        const sealed = h["x-tracking"] || h["X-Tracking"] || "";
+        if (!sealed) return { streams: [], error: r && (r.status === 404 || r.status === 410) ? "dead" : "needs_browser" };
+        let stream;
+        try {
+          stream = JSON.parse(aes("decrypt", k, sealed, "hex", "utf8")).stream || {};
+        } catch {
+          return { streams: [], error: "needs_browser" };
+        }
+        const headers = [{ name: "User-Agent", value: UA }];
+        const referer = `https://${host}/`;
+        const streams = [];
+        const server = /vidhigh/i.test(host) ? "vidhide" : "turboembed";
+        if (typeof stream.hls === "string" && /^https:\/\//.test(stream.hls)) streams.push({ url: stream.hls, kind: "hls", server, referer, headers });
+        if (typeof stream.tiktok === "string" && /^https:\/\//.test(stream.tiktok)) streams.push({ url: stream.tiktok, kind: "hls", server, referer, headers });
+        return streams.length ? { streams } : { streams: [], error: "dead" };
+      }
+    };
+  }
+});
+
+// src/extractors/streamwish.js
+function idOf2(url) {
   try {
     const seg = new URL(url).pathname.split("/").filter(Boolean).pop() || "";
     return seg.replace(/\.html?$/i, "") || null;
@@ -553,7 +631,7 @@ function idOf(url) {
   }
 }
 function candidates(url) {
-  const id = idOf(url);
+  const id = idOf2(url);
   if (!id) return [url];
   const vid = VIDHIDE_RE.test(url);
   const list = vid ? VIDHIDE_MIRRORS : WISH_MIRRORS;
@@ -629,6 +707,10 @@ async function tryPage(url) {
       } catch {
         next = null;
       }
+      if (next && turboembed_default.match(next)) {
+        const got = await turboembed_default.resolve(next);
+        return got.streams.length ? got : got.error === "dead" ? "dead" : null;
+      }
       if (!next || !inFamily(next)) return "moved";
       pageUrl = next;
     }
@@ -648,11 +730,12 @@ async function tryPage(url) {
     return null;
   }
 }
-var RE2, VIDHIDE_RE, WISH_MIRRORS, VIDHIDE_MIRRORS, MAX_TRIES, PAGE_MS, GATE, DEAD, PROBE_MS, FIRST_MS, REFUSED, FAILING, refusedError, inFamily, MOVERS, hostname, streamwish_default;
+var RE3, VIDHIDE_RE, WISH_MIRRORS, VIDHIDE_MIRRORS, MAX_TRIES, PAGE_MS, GATE, DEAD, PROBE_MS, FIRST_MS, REFUSED, FAILING, refusedError, inFamily, MOVERS, hostname, streamwish_default;
 var init_streamwish = __esm({
   "src/extractors/streamwish.js"() {
     init_lib();
-    RE2 = /stream.?wish|strwish|embedwish|wishembed|awish|dwish|mwish|wishfast|sfastwish|flaswish|obeywish|cdnwish|asnwish|flastwish|jodwish|swhoi|swdyu|wishonly|playerwish|hlswish|iplayerhls|hlsflast|ghbrisk|cybervynx|streamhg|hlsflex|hglink|hgplaycdn|vibuxer|audinifer|yuguaab|wish|vidhide|filelion|filelions|lionsflix|dhcplay|dhtpre|kravaxxa|smoothpre|dintezuvio|minochinos|morencius|callistanise/i;
+    init_turboembed();
+    RE3 = /stream.?wish|strwish|embedwish|wishembed|awish|dwish|mwish|wishfast|sfastwish|flaswish|obeywish|cdnwish|asnwish|flastwish|jodwish|swhoi|swdyu|wishonly|playerwish|hlswish|iplayerhls|hlsflast|ghbrisk|cybervynx|streamhg|hlsflex|hglink|hgplaycdn|vibuxer|audinifer|yuguaab|wish|vidhide|filelion|filelions|lionsflix|dhcplay|dhtpre|kravaxxa|smoothpre|dintezuvio|minochinos|morencius|callistanise/i;
     VIDHIDE_RE = /vidhide|filelion|lionsflix|dhcplay|dhtpre|kravaxxa|smoothpre|dintezuvio|minochinos|morencius|callistanise/i;
     WISH_MIRRORS = ["vibuxer.com", "iplayerhls.com", "playerwish.com", "embedwish.com"];
     VIDHIDE_MIRRORS = ["callistanise.com", "morencius.com", "smoothpre.com"];
@@ -667,7 +750,7 @@ var init_streamwish = __esm({
     refusedError = (probe) => probe && probe.failing ? "unavailable" : "dead";
     inFamily = (u) => {
       try {
-        return RE2.test(new URL(u).hostname);
+        return RE3.test(new URL(u).hostname);
       } catch {
         return false;
       }
@@ -682,7 +765,7 @@ var init_streamwish = __esm({
     };
     streamwish_default = {
       id: "streamwish",
-      match: (url) => RE2.test(url),
+      match: (url) => RE3.test(url),
       normalize: (url) => String(url || "").replace(/\\/g, "").trim(),
       async resolve(url) {
         let dead = 0, moved = false;
@@ -738,17 +821,17 @@ async function aux(pageUrl) {
   const url = tokenUrl(data);
   return url ? { streams: [{ url, kind: "mp4", server: "streamtape" }] } : { streams: [] };
 }
-var RE3, ASSIGN, PART, CUT, streamtape_default;
+var RE4, ASSIGN, PART, CUT, streamtape_default;
 var init_streamtape = __esm({
   "src/extractors/streamtape.js"() {
     init_lib();
-    RE3 = /streamtape|str(?:tape|cloud)|stape|tapewithadblock|streamadblock|watchadsontape|shavetape|strtpe/i;
+    RE4 = /streamtape|str(?:tape|cloud)|stape|tapewithadblock|streamadblock|watchadsontape|shavetape|strtpe/i;
     ASSIGN = /getElementById\(\s*['"](\w*link)['"]\s*\)\.innerHTML\s*=\s*([^;\n]+)/g;
     PART = /'([^']*)'|"([^"]*)"|\(\s*(?:'([^']*)'|"([^"]*)")\s*\)((?:\.(?:substring|substr|slice)\(\s*\d+\s*\))*)/g;
     CUT = /\.(?:substring|substr|slice)\(\s*(\d+)\s*\)/g;
     streamtape_default = {
       id: "streamtape",
-      match: (url) => RE3.test(url),
+      match: (url) => RE4.test(url),
       normalize(url) {
         let p = url.replace("/e/e/", "/e/").replace("/v/v/", "/e/").replace("/e/v/", "/e/").replace("/v/e/", "/e/").replace("/v/", "/e/").trim();
         return p.endsWith("?") ? p.slice(0, -1) : p;
@@ -1110,14 +1193,14 @@ var init_okru = __esm({
 });
 
 // src/extractors/zures.js
-var RE4, zures_default;
+var RE5, zures_default;
 var init_zures = __esm({
   "src/extractors/zures.js"() {
     init_lib();
-    RE4 = /\bvimeos\.(net|zip|to|sx|cc|xyz|lol|art|fun)\b/i;
+    RE5 = /\bvimeos\.(net|zip|to|sx|cc|xyz|lol|art|fun)\b/i;
     zures_default = {
       id: "zures",
-      match: (url) => RE4.test(url),
+      match: (url) => RE5.test(url),
       normalize: (url) => url,
       async resolve(url) {
         const host = single(url, "https?://([^/]+)") || "vimeos.net";
@@ -1141,18 +1224,18 @@ var init_zures = __esm({
 });
 
 // src/extractors/goodstream.js
-var RE5, findM3u8, goodstream_default;
+var RE6, findM3u8, goodstream_default;
 var init_goodstream = __esm({
   "src/extractors/goodstream.js"() {
     init_lib();
-    RE5 = /goodstream/i;
+    RE6 = /goodstream/i;
     findM3u8 = (text, base) => {
       const m = /\bfile\s*:\s*["']([^"']+\.m3u8[^"']*)["']/.exec(String(text || ""));
       return m ? absolute(m[1], base) : null;
     };
     goodstream_default = {
       id: "goodstream",
-      match: (url) => RE5.test(url),
+      match: (url) => RE6.test(url),
       async resolve(url) {
         let page = url, referer;
         if (url.includes("|")) [page, referer] = url.split("|");
@@ -1193,14 +1276,14 @@ async function kindOf(fileUrl, origin) {
   }
   return streamKind(fileUrl);
 }
-var RE6, nupload_default;
+var RE7, nupload_default;
 var init_nupload = __esm({
   "src/extractors/nupload.js"() {
     init_lib();
-    RE6 = /\bnupload\.(me|my)\b/i;
+    RE7 = /\bnupload\.(me|my)\b/i;
     nupload_default = {
       id: "nupload",
-      match: (url) => RE6.test(url),
+      match: (url) => RE7.test(url),
       async resolve(url) {
         let page = url, referer;
         if (url.includes("|")) [page, referer] = url.split("|");
@@ -1240,14 +1323,14 @@ var init_nupload = __esm({
 });
 
 // src/extractors/mixdrop.js
-var RE7, mixdrop_default;
+var RE8, mixdrop_default;
 var init_mixdrop = __esm({
   "src/extractors/mixdrop.js"() {
     init_lib();
-    RE7 = /\b(?:mi+x+dro{1,2}ps?|m1xdrop|mxdrop|mxcontent|mixdrp|mixdropjmk|md3b0j6hj|mdbekjwqa|md[3bfyz][a-z0-9]{5,})\b/i;
+    RE8 = /\b(?:mi+x+dro{1,2}ps?|m1xdrop|mxdrop|mxcontent|mixdrp|mixdropjmk|md3b0j6hj|mdbekjwqa|md[3bfyz][a-z0-9]{5,})\b/i;
     mixdrop_default = {
       id: "mixdrop",
-      match: (url) => RE7.test(url),
+      match: (url) => RE8.test(url),
       // mixdrop.is is for sale (a parking page, 2026-11-24); the same id answers on mixdrop.top.
       normalize: (url) => url.replace("/f/", "/e/").replace(/\/\/(?:www\.)?mixdrop\.is\//i, "//mixdrop.top/"),
       async resolve(url) {
@@ -1283,14 +1366,14 @@ var init_mixdrop = __esm({
 });
 
 // src/extractors/wolfstream.js
-var RE8, wolfstream_default;
+var RE9, wolfstream_default;
 var init_wolfstream = __esm({
   "src/extractors/wolfstream.js"() {
     init_lib();
-    RE8 = /\bwolfstream\b|\baparat\.cam\b/i;
+    RE9 = /\bwolfstream\b|\baparat\.cam\b/i;
     wolfstream_default = {
       id: "wolfstream",
-      match: (url) => RE8.test(url),
+      match: (url) => RE9.test(url),
       async resolve(url) {
         const data = await getTextCF(url);
         if (/File (was deleted|not found|is no longer)|404 Not Found/i.test(data)) return { streams: [], error: "dead" };
@@ -1348,16 +1431,16 @@ async function tryPage2(url) {
   }
   return { streams: [{ url: m3u8, kind: streamKind(m3u8), server: "lulustream", referer: host + "/", headers: { Origin: host } }] };
 }
-var RE9, LIVE, PAGE_MS2, lulustream_default;
+var RE10, LIVE, PAGE_MS2, lulustream_default;
 var init_lulustream = __esm({
   "src/extractors/lulustream.js"() {
     init_lib();
-    RE9 = /(?:luluvdo{1,2}|lulustream|luluvid[eo]?s?|lulucdn|hrnyvid|xxvideoss|lulu0?)\.[a-z]{2,}/i;
+    RE10 = /(?:luluvdo{1,2}|lulustream|luluvid[eo]?s?|lulucdn|hrnyvid|xxvideoss|lulu0?)\.[a-z]{2,}/i;
     LIVE = ["luluvido.com", "lulustream.com", "cdn1.site"];
     PAGE_MS2 = 8e3;
     lulustream_default = {
       id: "lulustream",
-      match: (url) => RE9.test(url),
+      match: (url) => RE10.test(url),
       async resolve(url) {
         let dead = false;
         for (const page of candidates2(url)) {
@@ -1375,14 +1458,14 @@ var init_lulustream = __esm({
 });
 
 // src/extractors/gamovideo.js
-var RE10, gamovideo_default;
+var RE11, gamovideo_default;
 var init_gamovideo = __esm({
   "src/extractors/gamovideo.js"() {
     init_lib();
-    RE10 = /\bgamovideo\b/i;
+    RE11 = /\bgamovideo\b/i;
     gamovideo_default = {
       id: "gamovideo",
-      match: (url) => RE10.test(url),
+      match: (url) => RE11.test(url),
       async resolve(url) {
         const data = await getTextCF(url, { referer: "https://gamovideo.com/" });
         let file = "";
@@ -1749,11 +1832,11 @@ async function fetchPlayback(base, id, pageUrl, token) {
   if (r.status === 428) return { expired: true };
   return { pb: r.json && r.json.playback };
 }
-var RE11, UA2, POW_BUDGET_MS, TOKEN_KEY, hostOf3, originOf, videoId, BE, LT, LR, HR, leadingZeros, b64urlToBin, SLOW_KEY, SLOW_MS, filemoon_default;
+var RE12, UA2, POW_BUDGET_MS, TOKEN_KEY, hostOf3, originOf, videoId, BE, LT, LR, HR, leadingZeros, b64urlToBin, SLOW_KEY, SLOW_MS, filemoon_default;
 var init_filemoon = __esm({
   "src/extractors/filemoon.js"() {
     init_lib();
-    RE11 = /f(?:1|i)lemoon|moonmov|kerapoxy|byse/i;
+    RE12 = /f(?:1|i)lemoon|moonmov|kerapoxy|byse/i;
     UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
     POW_BUDGET_MS = 2e4;
     TOKEN_KEY = "fm:captchaToken";
@@ -1793,7 +1876,7 @@ var init_filemoon = __esm({
     SLOW_MS = 30 * 60 * 1e3;
     filemoon_default = {
       id: "filemoon",
-      match: (url) => RE11.test(hostOf3(url)),
+      match: (url) => RE12.test(hostOf3(url)),
       async resolve(url) {
         const base = originOf(url), id = videoId(url);
         if (!base || !id) return { streams: [], error: "bad_request" };
@@ -1826,11 +1909,11 @@ var init_filemoon = __esm({
 });
 
 // src/extractors/savefiles.js
-var RE12, codeOf, findFile, savefiles_default;
+var RE13, codeOf, findFile, savefiles_default;
 var init_savefiles = __esm({
   "src/extractors/savefiles.js"() {
     init_lib();
-    RE12 = /\b(?:savefiles|streamhls)\.\w{2,4}\b/i;
+    RE13 = /\b(?:savefiles|streamhls)\.\w{2,4}\b/i;
     codeOf = (url) => {
       const m = /(?:savefiles|streamhls)\.\w{2,4}\/(?:e\/|d\/|v\/|embed-)?([A-Za-z0-9]+)/i.exec(url);
       return m ? m[1] : null;
@@ -1841,7 +1924,7 @@ var init_savefiles = __esm({
     };
     savefiles_default = {
       id: "savefiles",
-      match: (url) => RE12.test(url),
+      match: (url) => RE13.test(url),
       async resolve(url) {
         let page = url, referer;
         if (url.includes("|")) [page, referer] = url.split("|");
@@ -1876,7 +1959,7 @@ var init_savefiles = __esm({
 });
 
 // src/extractors/rpmvid.js
-function idOf2(url) {
+function idOf3(url) {
   try {
     const u = new URL(url);
     const id = u.hash.replace(/^#/, "").split(/[&?/]/)[0] || u.pathname.split("/").filter(Boolean).pop() || "";
@@ -1885,17 +1968,17 @@ function idOf2(url) {
     return null;
   }
 }
-var RE13, ORIGIN, rpmvid_default;
+var RE14, ORIGIN, rpmvid_default;
 var init_rpmvid = __esm({
   "src/extractors/rpmvid.js"() {
     init_lib();
-    RE13 = /(^|\/\/|\.)rpmvid\.com\b/i;
+    RE14 = /(^|\/\/|\.)rpmvid\.com\b/i;
     ORIGIN = "https://cubeembed.rpmvid.com";
     rpmvid_default = {
       id: "rpmvid",
-      match: (url) => RE13.test(url),
+      match: (url) => RE14.test(url),
       async resolve(url, { referer } = {}) {
-        const id = idOf2(url);
+        const id = idOf3(url);
         if (!id) return { streams: [], error: "needs_browser" };
         let j = null;
         try {
@@ -1925,97 +2008,20 @@ function fileOf(html) {
   const u = m[1].replace(/&amp;/g, "&");
   return /^https?:\/\//.test(u) ? u.replace(/^http:/, "https:") : u.startsWith("//") ? "https:" + u : null;
 }
-var RE14, sendvid_default;
+var RE15, sendvid_default;
 var init_sendvid = __esm({
   "src/extractors/sendvid.js"() {
     init_lib();
-    RE14 = /(^|\/\/|\.)sendvid\.com\//i;
+    RE15 = /(^|\/\/|\.)sendvid\.com\//i;
     sendvid_default = {
       id: "sendvid",
-      match: (url) => RE14.test(url),
+      match: (url) => RE15.test(url),
       normalize: (url) => String(url || "").replace(/sendvid\.com\/(?!embed\/)([A-Za-z0-9]+)/i, "sendvid.com/embed/$1"),
       async resolve(url, { referer } = {}) {
         const html = await getTextCF(url, { referer: referer || "https://sendvid.com/" });
         const file = fileOf(html);
         if (!file) return { streams: [], error: /not found|removed|deleted|no longer/i.test(html) || !/video/i.test(html) ? "dead" : "needs_browser" };
         return { streams: [{ url: file, kind: "mp4", server: "sendvid", referer: "https://sendvid.com/" }] };
-      }
-    };
-  }
-});
-
-// src/extractors/turboembed.js
-function keys(host, nowMs = Date.now()) {
-  return {
-    key: fit32(hexCodePoints(KEY_CHARS) + Math.floor(nowMs / 864e5).toString(16)),
-    iv: fit32(hexCodePoints(SALT_CHARS) + utf8Hex(host))
-  };
-}
-function idOf3(url) {
-  try {
-    return new URL(url).pathname.split("/").filter(Boolean).pop() || null;
-  } catch {
-    return null;
-  }
-}
-var RE15, KEY_CHARS, SALT_CHARS, hexCodePoints, fit32, utf8Hex, aes, turboembed_default;
-var init_turboembed = __esm({
-  "src/extractors/turboembed.js"() {
-    init_lib();
-    RE15 = /(^|\/\/|\.)turboembed\.com\//i;
-    KEY_CHARS = ["𝕊", "𝔼", "𝕮", "𝚁", "𝔼", "𝚃", "𝓚", "𝓔", "𝓨", "𝟙", "𝟚", "𝟛"];
-    SALT_CHARS = ["🔐", "🗝️", "🔑", "🚪", "🛡️", "⚡"];
-    hexCodePoints = (list) => list.map((c) => c.codePointAt(0).toString(16)).join("");
-    fit32 = (h) => h.length > 32 ? h.slice(0, 32) : h.padEnd(32, "0");
-    utf8Hex = (s) => Array.from(new TextEncoder().encode(s)).map((b) => b.toString(16).padStart(2, "0")).join("");
-    aes = (dir, k, data, inputEncoding, outputEncoding) => kino.crypto[dir]("aes-128-cbc", {
-      key: k.key,
-      keyEncoding: "hex",
-      iv: k.iv,
-      ivEncoding: "hex",
-      data,
-      inputEncoding,
-      outputEncoding
-    });
-    turboembed_default = {
-      id: "turboembed",
-      match: (url) => RE15.test(url),
-      normalize: (url) => String(url || "").trim(),
-      async resolve(url) {
-        if (!(globalThis.kino && kino.crypto && typeof kino.crypto.encrypt === "function")) return { streams: [], error: "needs_browser" };
-        const id = idOf3(url);
-        let host = "turboembed.com";
-        try {
-          host = new URL(url).hostname;
-        } catch {
-        }
-        if (!id) return { streams: [], error: "dead" };
-        const k = keys(host);
-        let r;
-        try {
-          const c = aes("encrypt", k, id, "utf8", "hex");
-          r = await kino.fetch(`https://${host}/api/stream/tracking?c=${c}`, {
-            headers: { "User-Agent": UA, Referer: `https://${host}/${id}`, Accept: "application/json, text/plain, */*" },
-            timeoutMs: 8e3
-          });
-        } catch {
-          return { streams: [], error: "needs_browser" };
-        }
-        const h = r && r.headers || {};
-        const sealed = h["x-tracking"] || h["X-Tracking"] || "";
-        if (!sealed) return { streams: [], error: r && (r.status === 404 || r.status === 410) ? "dead" : "needs_browser" };
-        let stream;
-        try {
-          stream = JSON.parse(aes("decrypt", k, sealed, "hex", "utf8")).stream || {};
-        } catch {
-          return { streams: [], error: "needs_browser" };
-        }
-        const headers = [{ name: "User-Agent", value: UA }];
-        const referer = `https://${host}/`;
-        const streams = [];
-        if (typeof stream.hls === "string" && /^https:\/\//.test(stream.hls)) streams.push({ url: stream.hls, kind: "hls", server: "turboembed", referer, headers });
-        if (typeof stream.tiktok === "string" && /^https:\/\//.test(stream.tiktok)) streams.push({ url: stream.tiktok, kind: "hls", server: "turboembed", referer, headers });
-        return streams.length ? { streams } : { streams: [], error: "dead" };
       }
     };
   }
