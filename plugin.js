@@ -880,6 +880,7 @@ var init_mp4upload = __esm({
         }
         if (!u) u = single(data, '"file":"([^"]+)');
         if (!u) u = single(data, 'src:"([^"]+)');
+        if (!u) u = single(data, '<video[^>]*src="(https?://[^"]+\\.mp4[^"]*)"');
         if (!u) return { streams: [], error: "no_streams" };
         return { streams: [{ url: u, kind: streamKind(u), server: "mp4upload", referer: url }] };
       }
@@ -1832,6 +1833,29 @@ async function fetchPlayback(base, id, pageUrl, token) {
   if (r.status === 428) return { expired: true };
   return { pb: r.json && r.json.playback };
 }
+async function resolveOn(base, id, deadline) {
+  const pageUrl = `${base}/e/${id}`;
+  try {
+    const st = await kino.fetch(`${base}/api/videos/${id}/embed/settings`, { headers: { "User-Agent": UA2, Referer: pageUrl }, timeoutMs: 6e3 });
+    if (st.status === 404 && /video not found|record missing/i.test(typeof st.text === "function" ? String(await st.text()) : "")) return { streams: [], error: "dead" };
+  } catch {
+  }
+  let token = await obtainToken(base, id, pageUrl, deadline);
+  if (!token) return { streams: [], error: "needs_browser" };
+  let r = await fetchPlayback(base, id, pageUrl, token);
+  if (r.expired) {
+    dropToken();
+    token = await obtainToken(base, id, pageUrl, deadline);
+    if (token) r = await fetchPlayback(base, id, pageUrl, token);
+  }
+  const data = decryptPlayback(r && r.pb);
+  const streams = [];
+  for (const s of data && data.sources || []) {
+    const u = s && (s.file || s.url);
+    if (typeof u === "string" && /^https?:\/\//.test(u)) streams.push({ url: u, kind: /\.m3u8(\?|$)/i.test(u) ? "hls" : "mp4", server: "filemoon", quality: s.label });
+  }
+  return streams.length ? { streams } : { streams: [], error: "needs_browser" };
+}
 var RE12, UA2, POW_BUDGET_MS, TOKEN_KEY, hostOf3, originOf, videoId, BE, LT, LR, HR, leadingZeros, b64urlToBin, SLOW_KEY, SLOW_MS, filemoon_default;
 var init_filemoon = __esm({
   "src/extractors/filemoon.js"() {
@@ -1878,31 +1902,18 @@ var init_filemoon = __esm({
       id: "filemoon",
       match: (url) => RE12.test(hostOf3(url)),
       async resolve(url) {
-        const base = originOf(url), id = videoId(url);
-        if (!base || !id) return { streams: [], error: "bad_request" };
+        const id = videoId(url);
+        if (!id) return { streams: [], error: "bad_request" };
         if (!(globalThis.kino && kino.crypto && typeof kino.crypto.decrypt === "function")) return { streams: [], error: "needs_browser" };
-        const pageUrl = `${base}/e/${id}`;
-        try {
-          const st = await kino.fetch(`${base}/api/videos/${id}/embed/settings`, { headers: { "User-Agent": UA2, Referer: pageUrl }, timeoutMs: 6e3 });
-          if (st.status === 404 && /video not found|record missing/i.test(typeof st.text === "function" ? String(await st.text()) : "")) return { streams: [], error: "dead" };
-        } catch {
-        }
         const deadline = Date.now() + POW_BUDGET_MS;
-        let token = await obtainToken(base, id, pageUrl, deadline);
-        if (!token) return { streams: [], error: "needs_browser" };
-        let r = await fetchPlayback(base, id, pageUrl, token);
-        if (r.expired) {
-          dropToken();
-          token = await obtainToken(base, id, pageUrl, deadline);
-          if (token) r = await fetchPlayback(base, id, pageUrl, token);
+        let err = "needs_browser";
+        for (const host of ["filemoon.sx", "filemoon.to"]) {
+          const r = await resolveOn(`https://${host}`, id, deadline);
+          if (r.streams && r.streams.length) return r;
+          if (r.error === "dead") return r;
+          err = r.error || err;
         }
-        const data = decryptPlayback(r && r.pb);
-        const streams = [];
-        for (const s of data && data.sources || []) {
-          const u = s && (s.file || s.url);
-          if (typeof u === "string" && /^https?:\/\//.test(u)) streams.push({ url: u, kind: /\.m3u8(\?|$)/i.test(u) ? "hls" : "mp4", server: "filemoon", quality: s.label });
-        }
-        return streams.length ? { streams } : { streams: [], error: "needs_browser" };
+        return { streams: [], error: err };
       }
     };
   }
