@@ -2491,7 +2491,7 @@ var init_registry = __esm({
 // src/rank.js
 init_registry();
 var NEVER = -1;
-var DEFUNCT = /^(?:[a-z0-9-]+\.)*(?:fembed\.com|embedo\.co|streamlare\.com|slmaxed\.com|slwatch\.co|sltube\.org|upstream\.to)$/i;
+var DEFUNCT = /^(?:[a-z0-9-]+\.)*(?:fembed\.com|embedo\.co|streamlare\.com|slmaxed\.com|slwatch\.co|sltube\.org|upstream\.to|oneupload\.(?:to|net))$/i;
 function isDefunct(url) {
   try {
     return DEFUNCT.test(new URL(String(url)).hostname);
@@ -2500,7 +2500,7 @@ function isDefunct(url) {
   }
 }
 var BY_HOST = [
-  [/fembed\.com|embedo\.co|streamlare\.com|slmaxed\.com|slwatch\.co|sltube\.org|upstream\.to/i, NEVER],
+  [/fembed\.com|embedo\.co|streamlare\.com|slmaxed\.com|slwatch\.co|sltube\.org|upstream\.to|\boneupload\.(?:to|net)\b/i, NEVER],
   // closed hosters (see DEFUNCT)
   [/goodstream/i, 5],
   // goodstream.one does not answer at all (11-22 and 11-24): last, and its timeout is "dead"
